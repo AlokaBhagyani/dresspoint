@@ -1,0 +1,132 @@
+export type DemoProduct = {
+  id: string;
+  name: string;
+  category: string;
+  tryOnCategory?: "Dresses" | "Tops" | "Bottoms" | "Suits";
+  price: number;
+  oldPrice?: number | null;
+  rating: number;
+  tag: string;
+  colors: string[];
+  occasions: string[];
+  image: string;
+};
+
+export const DEMO_PRODUCTS: DemoProduct[] = [
+  {
+    id: "p1",
+    name: "Floral Summer Dress",
+    category: "Women's Wear",
+    tryOnCategory: "Dresses",
+    price: 45,
+    oldPrice: 60,
+    rating: 4.8,
+    tag: "BEST SELLER",
+    colors: ["white", "ivory"],
+    occasions: ["casual", "beach", "summer", "date"],
+    image: "https://images.unsplash.com/photo-1539008835657-9e8e9680c956?w=800",
+  },
+  {
+    id: "p2",
+    name: "Classic Everyday Look",
+    category: "Women's Wear",
+    tryOnCategory: "Tops",
+    price: 58,
+    oldPrice: null,
+    rating: 4.8,
+    tag: "POPULAR",
+    colors: ["blue", "white"],
+    occasions: ["casual", "beach", "summer"],
+    image: "https://images.unsplash.com/photo-1483985988355-763728e1935b?w=800",
+  },
+  {
+    id: "p3",
+    name: "Modern Chic Outfit",
+    category: "Women's Wear",
+    tryOnCategory: "Dresses",
+    price: 72,
+    oldPrice: null,
+    rating: 4.9,
+    tag: "NEW",
+    colors: ["blue", "white"],
+    occasions: ["wedding", "beach", "party"],
+    image: "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?w=800",
+  },
+  {
+    id: "p4",
+    name: "Minimal Fashion Set",
+    category: "Women's Wear",
+    tryOnCategory: "Dresses",
+    price: 64,
+    oldPrice: 79,
+    rating: 4.7,
+    tag: "LIMITED",
+    colors: ["black", "beige"],
+    occasions: ["party", "wedding", "date"],
+    image: "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=800",
+  },
+  {
+    id: "p5",
+    name: "Classic Tailored Blazer",
+    category: "Men's Wear",
+    tryOnCategory: "Suits",
+    price: 65,
+    oldPrice: null,
+    rating: 4.8,
+    tag: "TRENDING",
+    colors: ["black", "beige"],
+    occasions: ["office", "date"],
+    image: "https://images.unsplash.com/photo-1617137968427-85924c800a22?w=800",
+  },
+  {
+    id: "p6",
+    name: "Minimal Everyday Style",
+    category: "Men's Wear",
+    tryOnCategory: "Bottoms",
+    price: 55,
+    oldPrice: null,
+    rating: 4.7,
+    tag: "NEW",
+    colors: ["green", "beige"],
+    occasions: ["office", "casual"],
+    image: "https://images.unsplash.com/photo-1516257984-b1b4d707412e?w=800",
+  },
+  {
+    id: "p7",
+    name: "Rose Midi Dress",
+    category: "Women's Wear",
+    tryOnCategory: "Dresses",
+    price: 52,
+    oldPrice: null,
+    rating: 4.6,
+    tag: "POPULAR",
+    colors: ["pink"],
+    occasions: ["wedding", "party", "date", "summer"],
+    image: "https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=800",
+  },
+  {
+    id: "p8",
+    name: "Fashion Accessories",
+    category: "Accessories",
+    price: 25,
+    oldPrice: null,
+    rating: 4.6,
+    tag: "POPULAR",
+    colors: ["beige", "black"],
+    occasions: ["casual", "office", "party"],
+    image: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800",
+  },
+  {
+    id: "p9",
+    name: "Modern Streetwear",
+    category: "Men's Wear",
+    tryOnCategory: "Tops",
+    price: 62,
+    oldPrice: null,
+    rating: 4.7,
+    tag: "TRENDING",
+    colors: ["black", "white"],
+    occasions: ["casual", "party"],
+    image: "https://images.unsplash.com/photo-1523398002811-999ca8dec234?w=800",
+  },
+];
