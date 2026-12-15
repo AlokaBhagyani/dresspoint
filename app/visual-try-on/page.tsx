@@ -8,6 +8,7 @@ async function RedirectWithQuery({
 }) {
   const { product } = await searchParams;
   redirect(product ? `/virtual-try-on?product=${encodeURIComponent(product)}` : "/virtual-try-on");
+  return null;
 }
 
 export default function VisualTryOnRedirectPage({
