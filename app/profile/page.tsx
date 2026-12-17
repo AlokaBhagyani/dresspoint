@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
@@ -12,6 +13,7 @@ export const metadata = {
 };
 
 async function ProfileContent() {
+  await connection();
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
