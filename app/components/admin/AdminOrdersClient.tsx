@@ -20,15 +20,14 @@ type AdminOrder = {
   totalCents: number;
   createdAt: string;
   shippingAddress: {
-    fullName: string;
-    line1: string;
+    fullName?: string;
+    line1?: string;
     line2?: string;
-    city: string;
+    city?: string;
     country?: string;
   };
   items: OrderItem[];
 };
-
 const STATUS_OPTIONS = [
   "pending",
   "paid",
