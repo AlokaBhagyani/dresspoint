@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import crypto from "crypto";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getDb, orderItems, orders, type ShippingAddress } from "@/db";
@@ -44,10 +44,39 @@ export async function GET() {
       .where(eq(orders.userId, user.id))
       .orderBy(desc(orders.createdAt));
 
-    return NextResponse.json({ orders: userOrders });
+    if (userOrders.length === 0) {
+      return NextResponse.json({ orders: [] });
+    }
+
+    const orderIds = userOrders.map((order) => order.id);
+    const items = await db
+      .select()
+      .from(orderItems)
+      .where(inArray(orderItems.orderId, orderIds));
+
+    const itemsByOrderId = items.reduce<Record<string, typeof items>>(
+      (acc, item) => {
+        if (!acc[item.orderId]) {
+          acc[item.orderId] = [];
+        }
+        acc[item.orderId].push(item);
+        return acc;
+      },
+      {}
+    );
+
+    const ordersWithItems = userOrders.map((order) => ({
+      ...order,
+      items: itemsByOrderId[order.id] ?? [],
+    }));
+
+    return NextResponse.json({ orders: ordersWithItems });
   } catch (error) {
     console.error("GET /api/orders error:", error);
-    return NextResponse.json({ error: "Failed to load orders" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to load orders" },
+      { status: 500 }
+    );
   }
 }
 
