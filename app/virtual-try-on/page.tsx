@@ -29,9 +29,19 @@ type Clothing = {
   image: string;
 };
 
+type DbProduct = {
+  id: string;
+  name: string;
+  category?: string;
+  priceCents: number;
+  images?: string[];
+};
+
 const CATEGORIES: Category[] = ["Dresses", "Tops", "Bottoms", "Suits"];
 
-const CLOTHES: Clothing[] = DEMO_PRODUCTS.filter((p) => p.tryOnCategory).map((p) => ({
+const FALLBACK_CLOTHES: Clothing[] = DEMO_PRODUCTS.filter(
+  (p) => p.tryOnCategory
+).map((p) => ({
   id: p.id,
   name: p.name,
   category: p.tryOnCategory as Category,
@@ -42,10 +52,23 @@ const CLOTHES: Clothing[] = DEMO_PRODUCTS.filter((p) => p.tryOnCategory).map((p)
 const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
 
-async function generateTryOn(_photo: File, clothing: Clothing): Promise<string> {
-  void _photo;
-  await new Promise((r) => setTimeout(r, 1800));
-  return clothing.image;
+async function generateTryOn(photo: File, clothing: Clothing): Promise<string> {
+  const formData = new FormData();
+  formData.append("photo", photo);
+  formData.append("garmentUrl", clothing.image);
+  formData.append("category", clothing.category);
+
+  const res = await fetch("/api/try-on", {
+    method: "POST",
+    body: formData,
+  });
+
+  const data = await res.json();
+  if (!res.ok || !data.resultUrl) {
+    throw new Error(data.error || "Try-on failed");
+  }
+
+  return data.resultUrl;
 }
 
 const STATUS_MESSAGES = [
@@ -58,19 +81,21 @@ const STATUS_MESSAGES = [
 function TryOnContent() {
   const params = useSearchParams();
   const initialProductId = params.get("product");
-  const initialClothing = CLOTHES.find((c) => c.id === initialProductId) ?? null;
 
   const [search, setSearch] = useState("");
   const [cart] = useState<string[]>([]);
   const [wishlist] = useState<string[]>([]);
+
+  const [clothes, setClothes] = useState<Clothing[]>(FALLBACK_CLOTHES);
+  const [loadingClothes, setLoadingClothes] = useState(true);
 
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
 
-  const [category, setCategory] = useState<Category>(initialClothing?.category ?? "Dresses");
-  const [selected, setSelected] = useState<Clothing | null>(initialClothing);
+  const [category, setCategory] = useState<Category>("Dresses");
+  const [selected, setSelected] = useState<Clothing | null>(null);
 
   const [generating, setGenerating] = useState(false);
   const [statusIndex, setStatusIndex] = useState(0);
@@ -82,9 +107,57 @@ function TryOnContent() {
   const streamRef = useRef<MediaStream | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Real database products load කරගන්න
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/products")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        if (Array.isArray(data.products) && data.products.length > 0) {
+          const mapped: Clothing[] = (data.products as DbProduct[]).map((p) => {
+            const matchedCat = CATEGORIES.includes(p.category as Category)
+              ? (p.category as Category)
+              : "Dresses";
+            return {
+              id: p.id,
+              name: p.name,
+              category: matchedCat,
+              price: (p.priceCents ?? 0) / 100,
+              image: p.images?.[0] || "/placeholder.png",
+            };
+          });
+          setClothes(mapped);
+        }
+      })
+      .catch(() => {
+        // Error වුණොත් fallback demo products තියෙනවා
+      })
+      .finally(() => {
+        if (active) setLoadingClothes(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // URL එකේ ?product=id එකක් ආවොත් auto-select කරන්න
+  useEffect(() => {
+    if (!initialProductId || clothes.length === 0) return;
+    const match = clothes.find((c) => c.id === initialProductId);
+    if (match) {
+      setSelected(match);
+      setCategory(match.category);
+    }
+  }, [initialProductId, clothes]);
+
   useEffect(() => {
     if (!generating) return;
-    const t = setInterval(() => setStatusIndex((i) => (i + 1) % STATUS_MESSAGES.length), 900);
+    const t = setInterval(
+      () => setStatusIndex((i) => (i + 1) % STATUS_MESSAGES.length),
+      900
+    );
     return () => clearInterval(t);
   }, [generating]);
 
@@ -123,7 +196,9 @@ function TryOnContent() {
   const openCamera = async () => {
     setError("");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+      });
       streamRef.current = stream;
       setCameraOpen(true);
       setTimeout(() => {
@@ -168,8 +243,12 @@ function TryOnContent() {
     try {
       setResultUrl(await generateTryOn(photo, selected));
       setSlider(50);
-    } catch {
-      setError("Could not generate the preview. Please try again.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not generate the preview. Please try again."
+      );
     } finally {
       setGenerating(false);
     }
@@ -181,7 +260,7 @@ function TryOnContent() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const items = CLOTHES.filter((c) => c.category === category);
+  const items = clothes.filter((c) => c.category === category);
 
   const hint = !photo
     ? "Step 1: upload your photo"
@@ -318,6 +397,7 @@ function TryOnContent() {
                       src={resultUrl}
                       alt="AI try-on result"
                       fill
+                      unoptimized
                       sizes="(max-width: 1024px) 100vw, 350px"
                       className="object-cover"
                     />
@@ -355,6 +435,7 @@ function TryOnContent() {
                       src={selected.image}
                       alt={selected.name}
                       fill
+                      unoptimized
                       sizes="(max-width: 1024px) 100vw, 350px"
                       className="object-cover"
                     />
@@ -415,7 +496,9 @@ function TryOnContent() {
             <div className="rounded-3xl border border-purple-100 bg-white p-5 shadow-xl shadow-purple-100/40">
               <p className="text-[10px] font-bold text-gray-300">03</p>
               <h2 className="text-lg font-bold text-[#24123f]">Select Clothing</h2>
-              <p className="mb-4 text-xs text-gray-500">Choose an outfit to try</p>
+              <p className="mb-4 text-xs text-gray-500">
+                {loadingClothes ? "Loading outfits..." : "Choose an outfit to try"}
+              </p>
 
               <div className="mb-4 flex flex-wrap gap-2">
                 {CATEGORIES.map((c) => (
@@ -434,7 +517,7 @@ function TryOnContent() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid max-h-[420px] grid-cols-2 gap-3 overflow-y-auto pr-1">
                 {items.map((c) => {
                   const active = selected?.id === c.id;
                   return (
@@ -454,6 +537,7 @@ function TryOnContent() {
                           src={c.image}
                           alt={c.name}
                           fill
+                          unoptimized
                           sizes="(max-width: 1024px) 50vw, 180px"
                           className="object-cover"
                         />

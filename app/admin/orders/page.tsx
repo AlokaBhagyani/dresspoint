@@ -1,27 +1,39 @@
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { desc, inArray } from "drizzle-orm";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getDb, orderItems, orders } from "@/db";
 import { isAdminEmail } from "@/lib/admin";
 import AdminOrdersClient from "@/app/components/admin/AdminOrdersClient";
+import AdminNav from "@/components/admin/AdminNav";
 
 export const instant = false;
 
 export default async function AdminOrdersPage() {
   await connection();
 
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // 1. /admin/login cookie එකෙන් login වෙලාද කියලා check කරන්න
+  const cookieStore = await cookies();
+  const adminSession = cookieStore.get("admin_session")?.value;
+  const hasAdminCookie = Boolean(
+    adminSession && adminSession === process.env.ADMIN_SECRET
+  );
 
-  if (!user) {
-    redirect("/login?next=/admin/orders");
-  }
+  // 2. Cookie එක නැත්නම් විතරක් Supabase auth check කරන්න
+  if (!hasAdminCookie) {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!isAdminEmail(user.email)) {
-    redirect("/");
+    if (!user) {
+      redirect("/admin/login");
+    }
+
+    if (!isAdminEmail(user.email)) {
+      redirect("/");
+    }
   }
 
   const db = getDb();
@@ -55,17 +67,20 @@ export default async function AdminOrdersPage() {
   }));
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-900">
-          Admin Orders
-        </h1>
-        <p className="mt-1 text-sm text-neutral-600">
-          Manage all customer orders and update their delivery status.
-        </p>
-      </div>
+    <div className="min-h-screen bg-[#faf7ff]">
+      <AdminNav />
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+        <div className="mb-8">
+          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">
+            Admin Orders
+          </h1>
+          <p className="mt-1 text-sm text-neutral-600">
+            Manage all customer orders and update their delivery status.
+          </p>
+        </div>
 
-      <AdminOrdersClient initialOrders={formattedOrders} />
-    </main>
+        <AdminOrdersClient initialOrders={formattedOrders} />
+      </main>
+    </div>
   );
 }

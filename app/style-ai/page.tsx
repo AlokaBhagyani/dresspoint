@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
-import { DEMO_PRODUCTS, type DemoProduct } from "@/lib/demo-catalog";
+import { type DemoProduct } from "@/lib/demo-catalog";
 import { Sparkles, SendHorizontal, Heart, Star, Camera, Shirt, Layers } from "lucide-react";
 
 type Message = {
@@ -15,75 +15,12 @@ type Message = {
   products?: DemoProduct[];
 };
 
-const OCCASION_WORDS: Record<string, string[]> = {
-  wedding: ["wedding"],
-  beach: ["beach"],
-  office: ["office", "work", "interview"],
-  party: ["party", "club", "night out"],
-  date: ["date"],
-  summer: ["summer"],
-  casual: ["casual", "everyday", "daily"],
-};
-const COLOR_WORDS = ["black", "white", "pink", "blue", "beige", "green", "purple", "ivory"];
-
 const QUICK_REPLIES = [
   "Casual summer outfit under $50",
   "Wedding guest dress",
   "Office look in beige",
   "Date night outfit",
 ];
-
-function getReply(input: string): { text: string; products: DemoProduct[] } {
-  const q = input.toLowerCase();
-
-  const budgetMatch =
-    q.match(/(?:under|below|less than|within|max)\s*\$?\s*(\d+)/) || q.match(/\$\s*(\d+)/);
-  const budget = budgetMatch ? Number(budgetMatch[1]) : null;
-
-  const occasions = Object.keys(OCCASION_WORDS).filter((k) =>
-    OCCASION_WORDS[k].some((w) => q.includes(w))
-  );
-  const colors = COLOR_WORDS.filter((c) => q.includes(c));
-
-  const scored = DEMO_PRODUCTS.filter((p) => (budget ? p.price <= budget : true))
-    .map((p) => {
-      let score = p.rating / 10;
-      occasions.forEach((o) => {
-        if (p.occasions.includes(o)) score += 2;
-      });
-      colors.forEach((c) => {
-        if (p.colors.includes(c)) score += 2;
-      });
-      return { p, score };
-    })
-    .sort((a, b) => b.score - a.score);
-
-  const hasPrefs = occasions.length > 0 || colors.length > 0;
-  const top = scored
-    .filter((s) => (hasPrefs ? s.score >= 2 : true))
-    .slice(0, 3)
-    .map((s) => s.p);
-
-  if (top.length === 0) {
-    return {
-      text: "I couldn't find an exact match. Try a higher budget, or tell me the occasion and a color you like.",
-      products: [],
-    };
-  }
-
-  const bits = [
-    occasions.length ? `a ${occasions.join(" / ")} look` : "a great outfit",
-    colors.length ? `in ${colors.join(" / ")}` : "",
-    budget ? `under $${budget}` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  return {
-    text: `Great choice! For ${bits}, here are my top picks from the DressPoint collection:`,
-    products: top,
-  };
-}
 
 export default function StyleAIPage() {
   const [search, setSearch] = useState("");
@@ -111,7 +48,7 @@ export default function StyleAIPage() {
 
   const addToBag = (id: string) => setCart((c) => (c.includes(id) ? c : [...c, id]));
 
-  const send = (text: string) => {
+  const send = async (text: string) => {
     const clean = text.trim();
     if (!clean || typing) return;
 
@@ -119,14 +56,26 @@ export default function StyleAIPage() {
     setInput("");
     setTyping(true);
 
-    const reply = getReply(clean);
-    const id = nextId.current++;
+    try {
+      const res = await fetch("/api/style-ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: clean }),
+      });
 
-    setTimeout(() => {
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Something went wrong");
+      }
+
+      const id = nextId.current++;
       setTyping(false);
       setMessages((m) => [...m, { id, role: "assistant", text: "" }]);
 
-      const words = reply.text.split(" ");
+      const replyText: string = data.text || "Here are my top picks for you:";
+      const replyProducts: DemoProduct[] = data.products || [];
+
+      const words = replyText.split(" ");
       let i = 0;
       const timer = setInterval(() => {
         i++;
@@ -134,13 +83,23 @@ export default function StyleAIPage() {
         setMessages((m) =>
           m.map((msg) =>
             msg.id === id
-              ? { ...msg, text: partial, products: i >= words.length ? reply.products : undefined }
+              ? { ...msg, text: partial, products: i >= words.length ? replyProducts : undefined }
               : msg
           )
         );
         if (i >= words.length) clearInterval(timer);
-      }, 40);
-    }, 900);
+      }, 35);
+    } catch {
+      setTyping(false);
+      setMessages((m) => [
+        ...m,
+        {
+          id: nextId.current++,
+          role: "assistant",
+          text: "Sorry, I'm having trouble connecting right now. Please try again!",
+        },
+      ]);
+    }
   };
 
   return (
