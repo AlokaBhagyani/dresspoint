@@ -61,7 +61,11 @@ export default function CheckoutClient({
     subtotalCents - discountCents + shippingCents + taxCents
   );
 
-  const formatPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+  const formatPrice = (cents: number) =>
+    `Rs. ${(cents / 100).toLocaleString("en-LK", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

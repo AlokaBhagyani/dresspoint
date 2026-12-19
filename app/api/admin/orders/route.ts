@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { desc, eq, inArray } from "drizzle-orm";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getDb, orderItems, orders } from "@/db";
+import { isAdminEmail } from "@/lib/admin";
 
 const ALLOWED_STATUSES = [
   "pending",
@@ -20,6 +21,10 @@ export async function GET() {
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (!isAdminEmail(user.email)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const db = getDb();
@@ -71,6 +76,10 @@ export async function PATCH(request: Request) {
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (!isAdminEmail(user.email)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const body = (await request.json()) as { orderId?: string; status?: string };

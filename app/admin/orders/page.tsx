@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { desc, inArray } from "drizzle-orm";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getDb, orderItems, orders } from "@/db";
+import { isAdminEmail } from "@/lib/admin";
 import AdminOrdersClient from "@/app/components/admin/AdminOrdersClient";
 
 export const instant = false;
@@ -17,6 +18,10 @@ export default async function AdminOrdersPage() {
 
   if (!user) {
     redirect("/login?next=/admin/orders");
+  }
+
+  if (!isAdminEmail(user.email)) {
+    redirect("/");
   }
 
   const db = getDb();
