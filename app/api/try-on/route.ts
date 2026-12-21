@@ -32,7 +32,9 @@ export async function POST(request: Request) {
     const garmentBlob = await garmentRes.blob();
 
     // 3. Hugging Face Free IDM-VTON Space එකට connect වෙන්න
-    const client = await Client.connect("yisol/IDM-VTON");
+  const client = await Client.connect("yisol/IDM-VTON", {
+  token: process.env.HF_TOKEN as `hf_${string}`,
+});
     const result = await client.predict("/tryon", {
       dict: { background: humanBlob, layers: [], composite: null },
       garm_img: garmentBlob,

@@ -26,23 +26,107 @@ type SearchResult = {
   matches: Match[];
 };
 
+type RGB = [number, number, number];
+
 const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
 
+// Product colors cache කරලා තියාගන්නවා (තවත් වේගවත් වෙන්න)
+const colorCache = new Map<string, RGB>();
+
+// Image URL එකකින් average RGB color එක ගන්නවා (Instant!)
+function getAverageColor(src: string): Promise<RGB | null> {
+  if (colorCache.has(src)) {
+    return Promise.resolve(colorCache.get(src)!);
+  }
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 16;
+        canvas.height = 16;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(null);
+        ctx.drawImage(img, 0, 0, 16, 16);
+        const data = ctx.getImageData(0, 0, 16, 16).data;
+        let r = 0,
+          g = 0,
+          b = 0,
+          count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+          if (lum > 245 || lum < 10) continue;
+          r += data[i];
+          g += data[i + 1];
+          b += data[i + 2];
+          count++;
+        }
+        const result: RGB =
+          count === 0
+            ? [128, 128, 128]
+            : [Math.round(r / count), Math.round(g / count), Math.round(b / count)];
+        if (!src.startsWith("blob:")) {
+          colorCache.set(src, result);
+        }
+        resolve(result);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+// Color දෙකක් අතර සමානකම (0 - 100%)
+function colorSimilarity(a: RGB, b: RGB): number {
+  const dist = Math.sqrt(
+    (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+  );
+  const maxDist = Math.sqrt(255 ** 2 * 3);
+  return Math.max(45, Math.round((1 - dist / maxDist) * 100));
+}
+
+// Color එකේ නම (UI summary එකට)
+function describeColor([r, g, b]: RGB): string {
+  if (r > 200 && g > 200 && b > 200) return "Light / White tones";
+  if (r < 65 && g < 65 && b < 65) return "Dark / Black tones";
+  if (r > g + 35 && r > b + 35) return "Red / Coral tones";
+  if (g > r + 25 && g > b + 25) return "Green / Olive tones";
+  if (b > r + 25 && b > g + 25) return "Blue / Denim tones";
+  if (r > 180 && g > 140 && b < 120) return "Warm / Beige tones";
+  if (r > 150 && b > 130 && g < 130) return "Pink / Purple tones";
+  return "Neutral tones";
+}
+
 async function visualSearch(file: File): Promise<SearchResult> {
-  await new Promise((r) => setTimeout(r, 1500));
-  const seed = file.name.length + file.size;
-  const rotated = [...DEMO_PRODUCTS.slice(0, 6)];
-  const matches = rotated
-    .map((p, i) => ({
-      ...p,
-      score: Math.max(72, 96 - i * 4 - (seed % 3)),
-    }))
-    .sort((a, b) => b.score - a.score);
-  return {
-    summary: "Relaxed fit · Summer dress · Light colors",
-    matches,
-  };
+  const uploadUrl = URL.createObjectURL(file);
+
+  try {
+    // 1. Upload කරපු photo එකේ Color එක ගන්නවා (0.1 seconds!)
+    const targetColor = (await getAverageColor(uploadUrl)) ?? [128, 128, 128];
+    const colorName = describeColor(targetColor);
+
+    // 2. DEMO_PRODUCTS වලට Color similarity එක අනුව score දෙනවා
+    const scored = await Promise.all(
+      DEMO_PRODUCTS.map(async (p) => {
+        const pColor = await getAverageColor(p.image);
+        const colScore = pColor ? colorSimilarity(targetColor, pColor) : 60;
+        return { ...p, score: Math.min(99, Math.max(50, colScore)) };
+      })
+    );
+
+    const matches = scored.sort((a, b) => b.score - a.score).slice(0, 6);
+
+    return {
+      summary: `Matched by ${colorName}`,
+      matches,
+    };
+  } finally {
+    URL.revokeObjectURL(uploadUrl);
+  }
 }
 
 export default function VisualSearchPage() {
@@ -106,7 +190,9 @@ export default function VisualSearchPage() {
   const openCamera = async () => {
     setError("");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+      });
       streamRef.current = stream;
       setCameraOpen(true);
       setTimeout(() => {
@@ -132,7 +218,8 @@ export default function VisualSearchPage() {
     canvas.getContext("2d")?.drawImage(video, 0, 0);
     canvas.toBlob(
       (blob) => {
-        if (blob) handleFile(new File([blob], "camera.jpg", { type: "image/jpeg" }));
+        if (blob)
+          handleFile(new File([blob], "camera.jpg", { type: "image/jpeg" }));
         closeCamera();
       },
       "image/jpeg",
@@ -143,22 +230,32 @@ export default function VisualSearchPage() {
   const findSimilar = async () => {
     if (!file || analyzing) return;
     setAnalyzing(true);
+    setError("");
     setResult(null);
     setShowAll(false);
     try {
       setResult(await visualSearch(file));
-    } catch {
-      setError("Something went wrong while analyzing the image. Please try again.");
+    } catch (err) {
+      console.error("Visual Search Error:", err);
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      setError(`Error: ${msg}`);
     } finally {
       setAnalyzing(false);
     }
   };
 
   const toggleWishlist = (id: string) =>
-    setWishlist((w) => (w.includes(id) ? w.filter((x) => x !== id) : [...w, id]));
-  const addToBag = (id: string) => setCart((c) => (c.includes(id) ? c : [...c, id]));
+    setWishlist((w) =>
+      w.includes(id) ? w.filter((x) => x !== id) : [...w, id]
+    );
+  const addToBag = (id: string) =>
+    setCart((c) => (c.includes(id) ? c : [...c, id]));
 
-  const visible = result ? (showAll ? result.matches : result.matches.slice(0, 3)) : [];
+  const visible = result
+    ? showAll
+      ? result.matches
+      : result.matches.slice(0, 3)
+    : [];
   const topScore = result?.matches[0]?.score;
 
   return (
@@ -187,17 +284,23 @@ export default function VisualSearchPage() {
               </span>
             </h1>
             <p className="mx-auto mt-4 max-w-md text-sm text-gray-500">
-              Upload a fashion image and StyleAI will find similar products from DressPoint.
+              Upload a fashion image and StyleAI will find similar products from
+              DressPoint.
             </p>
           </div>
 
           <div className="grid gap-8 lg:grid-cols-2">
             {/* Step 01: Upload */}
             <div className="rounded-3xl border border-purple-100 bg-white p-6 shadow-xl shadow-purple-100/40 md:p-8">
-              <p className="text-xs font-bold tracking-widest text-purple-600">STEP 01</p>
-              <h2 className="mt-1 text-2xl font-bold text-[#24123f]">Upload an image</h2>
+              <p className="text-xs font-bold tracking-widest text-purple-600">
+                STEP 01
+              </p>
+              <h2 className="mt-1 text-2xl font-bold text-[#24123f]">
+                Upload an image
+              </h2>
               <p className="mb-6 mt-1 text-sm text-gray-500">
-                Upload a photo of clothing, an outfit, or any fashion inspiration.
+                Upload a photo of clothing, an outfit, or any fashion
+                inspiration.
               </p>
 
               {/* drop zone */}
@@ -209,14 +312,20 @@ export default function VisualSearchPage() {
                 onDragLeave={() => setDragging(false)}
                 onDrop={onDrop}
                 className={`flex flex-col items-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
-                  dragging ? "border-purple-500 bg-purple-50" : "border-gray-200"
+                  dragging
+                    ? "border-purple-500 bg-purple-50"
+                    : "border-gray-200"
                 }`}
               >
                 <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-purple-100 text-purple-600">
                   <Upload size={22} />
                 </div>
-                <p className="font-bold text-[#24123f]">Drag &amp; drop your image here</p>
-                <p className="mt-1 text-xs text-gray-400">or choose an image from your device</p>
+                <p className="font-bold text-[#24123f]">
+                  Drag &amp; drop your image here
+                </p>
+                <p className="mt-1 text-xs text-gray-400">
+                  or choose an image from your device
+                </p>
 
                 <div className="mt-5 flex flex-wrap justify-center gap-3">
                   <button
@@ -234,7 +343,9 @@ export default function VisualSearchPage() {
                     <Camera size={15} /> Use Camera
                   </button>
                 </div>
-                <p className="mt-4 text-[11px] text-gray-400">JPG, PNG or WEBP · Max size 5MB</p>
+                <p className="mt-4 text-[11px] text-gray-400">
+                  JPG, PNG or WEBP · Max size 5MB
+                </p>
 
                 <input
                   ref={inputRef}
@@ -262,7 +373,9 @@ export default function VisualSearchPage() {
                       <p className="text-[10px] font-bold tracking-widest text-purple-600">
                         YOUR IMAGE
                       </p>
-                      <p className="text-sm font-bold text-[#24123f]">Image Preview</p>
+                      <p className="text-sm font-bold text-[#24123f]">
+                        Image Preview
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -286,7 +399,8 @@ export default function VisualSearchPage() {
                         <div className="absolute inset-0 bg-purple-900/20" />
                         <div className="absolute left-0 right-0 h-0.5 animate-[scan_1.6s_ease-in-out_infinite] bg-pink-400 shadow-[0_0_12px_3px_rgba(236,72,153,0.8)]" />
                         <span className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/60 px-3 py-1 text-xs text-white">
-                          <Sparkles size={12} className="animate-pulse" /> Analyzing
+                          <Sparkles size={12} className="animate-pulse" />{" "}
+                          Analyzing
                         </span>
                       </>
                     )}
@@ -309,16 +423,24 @@ export default function VisualSearchPage() {
             <div className="rounded-3xl border border-purple-100 bg-white p-6 shadow-xl shadow-purple-100/40 md:p-8">
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-xs font-bold tracking-widest text-purple-600">STEP 02</p>
-                  <h2 className="mt-1 text-2xl font-bold text-[#24123f]">AI Matching Results</h2>
+                  <p className="text-xs font-bold tracking-widest text-purple-600">
+                    STEP 02
+                  </p>
+                  <h2 className="mt-1 text-2xl font-bold text-[#24123f]">
+                    AI Matching Results
+                  </h2>
                   <p className="mt-1 text-sm text-gray-500">
                     StyleAI found these products based on your uploaded image.
                   </p>
                 </div>
                 {topScore && (
                   <div className="rounded-xl bg-purple-50 px-3 py-2 text-center">
-                    <p className="text-[9px] font-bold tracking-widest text-purple-600">AI MATCH</p>
-                    <p className="text-xl font-black text-purple-700">{topScore}%</p>
+                    <p className="text-[9px] font-bold tracking-widest text-purple-600">
+                      AI MATCH
+                    </p>
+                    <p className="text-xl font-black text-purple-700">
+                      {topScore}%
+                    </p>
                   </div>
                 )}
               </div>
@@ -329,8 +451,12 @@ export default function VisualSearchPage() {
                   <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-purple-50 text-purple-400">
                     <Search size={22} />
                   </div>
-                  <p className="text-sm">Upload an image and tap &quot;Find Similar Styles&quot;</p>
-                  <p className="text-xs">Your matching products will appear here.</p>
+                  <p className="text-sm">
+                    Upload an image and tap &quot;Find Similar Styles&quot;
+                  </p>
+                  <p className="text-xs">
+                    Your matching products will appear here.
+                  </p>
                 </div>
               )}
 
@@ -358,7 +484,9 @@ export default function VisualSearchPage() {
                   <div className="mt-6 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-purple-50 to-pink-50 p-4">
                     <div className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-br from-purple-600 to-pink-500" />
                     <div>
-                      <p className="text-sm font-bold text-[#24123f]">StyleAI detected</p>
+                      <p className="text-sm font-bold text-[#24123f]">
+                        StyleAI detected
+                      </p>
                       <p className="text-xs text-gray-500">{result.summary}</p>
                     </div>
                   </div>
@@ -397,12 +525,21 @@ export default function VisualSearchPage() {
                           </button>
                         </div>
                         <div className="p-3">
-                          <p className="text-[10px] text-gray-400">{p.category}</p>
-                          <p className="text-sm font-bold text-[#24123f]">{p.name}</p>
+                          <p className="text-[10px] text-gray-400">
+                            {p.category}
+                          </p>
+                          <p className="text-sm font-bold text-[#24123f]">
+                            {p.name}
+                          </p>
                           <div className="mt-1 flex items-center justify-between">
-                            <span className="text-sm font-bold">${p.price.toFixed(2)}</span>
+                            <span className="text-sm font-bold">
+                              ${p.price.toFixed(2)}
+                            </span>
                             <span className="flex items-center gap-1 text-xs text-gray-500">
-                              <Star size={11} className="fill-amber-400 text-amber-400" />
+                              <Star
+                                size={11}
+                                className="fill-amber-400 text-amber-400"
+                              />
                               {p.rating}
                             </span>
                           </div>
@@ -432,7 +569,9 @@ export default function VisualSearchPage() {
                       onClick={() => setShowAll((s) => !s)}
                       className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 py-3 text-sm font-semibold text-gray-700 hover:border-purple-300 hover:text-purple-700"
                     >
-                      {showAll ? "Show Fewer Products" : "View More Similar Products"}
+                      {showAll
+                        ? "Show Fewer Products"
+                        : "View More Similar Products"}
                       <ArrowRight size={15} />
                     </button>
                   )}
@@ -443,7 +582,9 @@ export default function VisualSearchPage() {
 
           {/* How it works */}
           <div className="mt-20 text-center">
-            <p className="text-xs font-bold tracking-widest text-purple-600">HOW IT WORKS</p>
+            <p className="text-xs font-bold tracking-widest text-purple-600">
+              HOW IT WORKS
+            </p>
             <h2 className="mt-2 text-3xl font-black text-[#24123f]">
               Your style,{" "}
               <span className="bg-gradient-to-r from-purple-600 to-pink-500 bg-clip-text text-transparent">
@@ -476,7 +617,9 @@ export default function VisualSearchPage() {
                   key={title}
                   className="rounded-2xl border border-purple-100 bg-white p-5 text-center"
                 >
-                  <p className="mb-2 text-right text-[10px] font-bold text-gray-300">{n}</p>
+                  <p className="mb-2 text-right text-[10px] font-bold text-gray-300">
+                    {n}
+                  </p>
                   <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
                     <Icon size={18} />
                   </div>
@@ -495,7 +638,11 @@ export default function VisualSearchPage() {
           <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white">
             <div className="flex items-center justify-between px-4 py-3">
               <p className="font-bold text-[#24123f]">Take a photo</p>
-              <button type="button" onClick={closeCamera} aria-label="Close camera">
+              <button
+                type="button"
+                onClick={closeCamera}
+                aria-label="Close camera"
+              >
                 <X size={18} />
               </button>
             </div>
