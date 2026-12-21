@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { queryProducts } from "@/lib/catalog";
 import { productQuerySchema } from "@/lib/validation";
 
-export const dynamic = "force-dynamic";
+
 
 export async function GET(request: NextRequest) {
   try {
