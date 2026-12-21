@@ -1,23 +1,13 @@
 import { NextResponse } from "next/server";
-import Replicate from "replicate";
+import { Client } from "@gradio/client";
 
-const replicate = new Replicate({
-  auth: process.env.REPLICATE_API_TOKEN,
-});
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
-    if (!process.env.REPLICATE_API_TOKEN) {
-      return NextResponse.json(
-        { error: "REPLICATE_API_TOKEN is missing in .env.local" },
-        { status: 500 }
-      );
-    }
-
     const formData = await request.formData();
     const photo = formData.get("photo") as File | null;
     const garmentUrl = formData.get("garmentUrl") as string | null;
-    const category = (formData.get("category") as string | null) || "dresses";
 
     if (!photo || !garmentUrl) {
       return NextResponse.json(
@@ -26,48 +16,50 @@ export async function POST(request: Request) {
       );
     }
 
-    // Uploaded photo එක base64 data URI එකකට convert කරන්න
-    const bytes = await photo.arrayBuffer();
-    const base64 = Buffer.from(bytes).toString("base64");
-    const humanImg = `data:${photo.type};base64,${base64}`;
+    // 1. Uploaded photo එක Blob එකක් විදියට ගන්න
+    const humanBlob = new Blob([await photo.arrayBuffer()], {
+      type: photo.type || "image/jpeg",
+    });
 
-    // Category එක IDM-VTON format එකට map කරන්න
-    const vtonCategory =
-      category === "Dresses" || category === "Suits"
-        ? "dresses"
-        : category === "Bottoms"
-          ? "lower_body"
-          : "upper_body";
+    // 2. Garment image එක URL එකෙන් fetch කරලා Blob එකක් කරන්න
+    const garmentRes = await fetch(garmentUrl);
+    if (!garmentRes.ok) {
+      return NextResponse.json(
+        { error: "Could not download the selected garment image." },
+        { status: 400 }
+      );
+    }
+    const garmentBlob = await garmentRes.blob();
 
-    const output = await replicate.run(
-      "cuuupid/idm-vton:0513734a452173b8173e907e3a59d19a36266e55b48528559432bd21c7d7e985",
-      {
-        input: {
-          crop: false,
-          seed: 42,
-          steps: 30,
-          category: vtonCategory,
-          force_dc: false,
-          garm_img: garmentUrl,
-          human_img: humanImg,
-          mask_only: false,
-          garment_des: "stylish fashion outfit",
-        },
-      }
-    );
+    // 3. Hugging Face Free IDM-VTON Space එකට connect වෙන්න
+    const client = await Client.connect("yisol/IDM-VTON");
+    const result = await client.predict("/tryon", {
+      dict: { background: humanBlob, layers: [], composite: null },
+      garm_img: garmentBlob,
+      garment_des: "stylish fashion outfit",
+      is_checked: true,
+      is_checked_crop: false,
+      denoise_steps: 30,
+      seed: 42,
+    });
 
+    const data = result.data as Array<{ url?: string } | string>;
+    const first = data?.[0];
     const resultUrl =
-      typeof output === "string"
-        ? output
-        : Array.isArray(output)
-          ? String(output[0])
-          : String(output);
+      typeof first === "string" ? first : first?.url ? first.url : null;
+
+    if (!resultUrl) {
+      throw new Error("No image returned from Hugging Face Space.");
+    }
 
     return NextResponse.json({ resultUrl });
   } catch (error) {
-    console.error("Try-on API error:", error);
+    console.error("Free Try-on API error:", error);
     return NextResponse.json(
-      { error: "Failed to generate virtual try-on preview" },
+      {
+        error:
+          "Free AI server is currently busy. Please try again in a few seconds.",
+      },
       { status: 500 }
     );
   }
