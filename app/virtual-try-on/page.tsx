@@ -110,7 +110,7 @@ function TryOnContent() {
   // Real database products load කරගන්න
   useEffect(() => {
     let active = true;
-    fetch("/api/admin/products")
+    fetch("/api/products")
       .then((res) => res.json())
       .then((data) => {
         if (!active) return;

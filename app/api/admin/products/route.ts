@@ -37,7 +37,7 @@ export async function GET() {
 
     return NextResponse.json({ products: list });
   } catch (error) {
-    console.error("GET /api/admin/products error:", error);
+    console.error("GET /api/products error:", error);
     return NextResponse.json(
       { error: "Failed to load products" },
       { status: 500 }
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ product: inserted }, { status: 201 });
   } catch (error) {
-    console.error("POST /api/admin/products error:", error);
+    console.error("POST /api/products error:", error);
     return NextResponse.json(
       { error: "Failed to add product." },
       { status: 500 }

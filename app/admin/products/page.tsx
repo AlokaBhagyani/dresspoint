@@ -44,7 +44,7 @@ export default function AdminProductsPage() {
 
   const loadProducts = async () => {
     try {
-      const res = await fetch("/api/admin/products");
+      const res = await fetch("/api/products");
       const data = await res.json();
       if (res.ok && Array.isArray(data.products)) {
         setProducts(data.products);
@@ -64,7 +64,7 @@ export default function AdminProductsPage() {
     setMessage(null);
 
     try {
-      const res = await fetch("/api/admin/products", {
+      const res = await fetch("/api/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
