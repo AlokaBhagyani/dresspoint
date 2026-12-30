@@ -63,7 +63,24 @@ export async function POST(request: Request) {
       throw new Error("No image returned from Hugging Face Space.");
     }
 
-    return NextResponse.json({ resultUrl });
+    // 4. Hugging Face image URL එක server එකෙන්ම download කරලා Base64 Data URL එකක් කරන්න
+    const imgRes = await fetch(resultUrl, {
+      headers: {
+        Authorization: `Bearer ${hfToken}`,
+      },
+    });
+
+    if (!imgRes.ok) {
+      throw new Error(`Failed to fetch generated image (${imgRes.status})`);
+    }
+
+    const arrayBuffer = await imgRes.arrayBuffer();
+    const contentType = imgRes.headers.get("content-type") || "image/png";
+    const base64Image = `data:${contentType};base64,${Buffer.from(
+      arrayBuffer
+    ).toString("base64")}`;
+
+    return NextResponse.json({ resultUrl: base64Image });
   } catch (error: any) {
     console.error("Free Try-on API error:", error);
     return NextResponse.json(
