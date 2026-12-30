@@ -3,7 +3,13 @@ import HomeClient from "@/components/home/HomeClient";
 import { getCachedFeaturedProducts } from "@/lib/catalog";
 
 async function HomeWithProducts() {
-  const featured = await getCachedFeaturedProducts(4);
+  let featured: Awaited<ReturnType<typeof getCachedFeaturedProducts>> = [];
+  try {
+    featured = await getCachedFeaturedProducts(4);
+  } catch (error) {
+    console.error("Failed to load featured products:", error);
+    featured = [];
+  }
   return <HomeClient initialProducts={featured} />;
 }
 
