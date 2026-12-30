@@ -179,15 +179,20 @@ export async function getCachedFeaturedProducts(limit = 4): Promise<ProductDTO[]
   "use cache";
   cacheLife("minutes");
 
-  const db = getDb();
-  const rows = await db
-    .select()
-    .from(products)
-    .where(eq(products.isAiPick, true))
-    .orderBy(desc(products.reviewCount), desc(products.rating))
-    .limit(limit);
+  try {
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(products)
+      .where(eq(products.isAiPick, true))
+      .orderBy(desc(products.reviewCount), desc(products.rating))
+      .limit(limit);
 
-  return rows.map(toProductDTO);
+    return rows.map(toProductDTO);
+  } catch (err) {
+    console.error("Database unavailable during build:", err);
+    return [];
+  }
 }
 
 export async function getProductWithDetails(idOrSlug: string): Promise<{
