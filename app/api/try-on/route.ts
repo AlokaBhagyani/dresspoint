@@ -63,7 +63,7 @@ export async function POST(request: Request) {
       throw new Error("No image returned from Hugging Face Space.");
     }
 
-    // 4. Hugging Face image URL එක server එකෙන්ම download කරලා Base64 Data URL එකක් කරන්න
+    // 4. CORB/Auth ගැටලුව නැති කරන්න image එක Base64 Data URL එකක් කරන්න
     const imgRes = await fetch(resultUrl, {
       headers: {
         Authorization: `Bearer ${hfToken}`,
